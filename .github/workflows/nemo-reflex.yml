@@ -1,0 +1,39 @@
+name: NEMO Reflex
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'integrations/nemo_synapse.py'
+      - '.github/workflows/nemo-reflex.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CCConsciousness/GreenRoseOrganization
+          ref: a0bdbe821a73cf12a0371bd5ed4c139cdb34adce
+          path: provider
+          persist-credentials: false
+      - name: Verify shared operations
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          for operation in snapshot diagnostics recommendations verify_gate verify_memory; do
+            python3 integrations/nemo_synapse.py provider "$operation" > "/tmp/nemo-$operation.json" || exit 1
+          done
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for operation in ('snapshot','diagnostics','recommendations','verify_gate','verify_memory'):
+              result = json.loads(Path('/tmp/nemo-' + operation + '.json').read_text())
+              assert result['operation'] == operation
+              assert result['exitCode'] == 0
+          print('All five shared capabilities passed')
+          PY
