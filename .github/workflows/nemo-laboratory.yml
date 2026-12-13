@@ -1,0 +1,46 @@
+name: NEMO Laboratory
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'integrations/nemo_*.py'
+      - '.github/workflows/nemo-laboratory.yml'
+  pull_request:
+    paths:
+      - 'integrations/nemo_*.py'
+      - '.github/workflows/nemo-laboratory.yml'
+permissions:
+  contents: read
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and test
+        run: |
+          python3 -m compileall -q integrations
+          python3 integrations/nemo_cognition.py --self-test
+          python3 integrations/nemo_plasticity.py --self-test
+      - name: Test evidence-to-proposal pipeline with synthetic records
+        run: |
+          set -eu
+          lab=$(mktemp -d)
+          trap 'rm -rf "$lab"' EXIT
+          printf '%s\n' '[{"operation":"snapshot","runId":"test-1","outcome":"failed"},{"operation":"snapshot","runId":"test-2","outcome":"failed"}]' > "$lab/input.json"
+          python3 integrations/nemo_cognition.py "$lab/input.json" > "$lab/analysis.json"
+          python3 integrations/nemo_plasticity.py "$lab/analysis.json" > "$lab/proposals.json"
+          python3 - "$lab/proposals.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          assert result["executionEnabled"] is False
+          assert len(result["proposals"]) == 1
+          proposal = result["proposals"][0]
+          assert proposal["operation"] == "snapshot"
+          assert proposal["priority"] == "high"
+          assert proposal["executionAuthorized"] is False
+          print("Evidence-to-proposal integration passed")
+          PY
